@@ -4,7 +4,11 @@ from collections.abc import Callable
 from src.intent import Intent
 
 
-def extract_intent(message: str, generate: Callable[[list[dict[str, str]]], str]) -> tuple[Intent, dict]:
+def extract_intent(
+    message: str,
+    generate: Callable[[list[dict[str, str]]], str],
+    pending_intent: str | None = None,
+) -> tuple[Intent, dict]:
     if not message.strip():
         return Intent.UNKNOWN, {}
 
@@ -25,6 +29,13 @@ def extract_intent(message: str, generate: Callable[[list[dict[str, str]]], str]
         {"role": "user", "content": message},
     ]
 
+    if pending_intent in (Intent.SET_GOAL, Intent.UPDATE_GOAL, Intent.LOG_ACTIVITY):
+        messages[0]["content"] += (
+            f" The previous turn asked for more details for {pending_intent}. "
+            "If the user supplies those details, use that intent. "
+            "If the user makes a new request, use the intent for the new request."
+        )
+
     try:
         result = json.loads(generate(messages))
     except json.JSONDecodeError:
@@ -42,4 +53,12 @@ def extract_intent(message: str, generate: Callable[[list[dict[str, str]]], str]
         intent = Intent(intent.strip().upper())
     except ValueError:
         return Intent.UNKNOWN, {}
-    return intent, parameters if intent != Intent.UNKNOWN else {}
+    if intent == Intent.UNKNOWN:
+        return intent, {}
+
+    parameters = {
+        key: value
+        for key, value in parameters.items()
+        if value is not None and (not isinstance(value, str) or value.strip())
+    }
+    return intent, parameters

@@ -19,7 +19,7 @@ def validate_response(response: str) -> dict:
     return result
 
 
-def main() -> None:
+def load_generator():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Execution device: {device}", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
@@ -28,6 +28,16 @@ def main() -> None:
         dtype=torch.float16 if device == "cuda" else "auto",
         device_map={"": device},
     )
+    def generate(messages):
+        text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = tokenizer(text, return_tensors="pt").to(model.device)
+        outputs = model.generate(**inputs, max_new_tokens=100, do_sample=False)
+        return tokenizer.decode(outputs[0][inputs.input_ids.shape[1]:], skip_special_tokens=True)
+
+    return generate
+
+
+def main() -> None:
     messages = [
         {
             "role": "system",
@@ -40,10 +50,7 @@ def main() -> None:
         },
         {"role": "user", "content": "I walked 6000 steps today."},
     ]
-    text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    inputs = tokenizer(text, return_tensors="pt").to(model.device)
-    outputs = model.generate(**inputs, max_new_tokens=100, do_sample=False)
-    response = tokenizer.decode(outputs[0][inputs.input_ids.shape[1]:], skip_special_tokens=True)
+    response = load_generator()(messages)
 
     print(json.dumps(validate_response(response), indent=4))
     print("Model test passed.")
