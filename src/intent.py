@@ -1,0 +1,10 @@
+from enum import StrEnum
+
+
+class Intent(StrEnum):
+    SET_GOAL = "SET_GOAL"
+    LOG_ACTIVITY = "LOG_ACTIVITY"
+    CHECK_PROGRESS = "CHECK_PROGRESS"
+    WEEKLY_SUMMARY = "WEEKLY_SUMMARY"
+    UPDATE_GOAL = "UPDATE_GOAL"
+    UNKNOWN = "UNKNOWN"
