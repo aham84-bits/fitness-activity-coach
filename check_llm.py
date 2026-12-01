@@ -44,7 +44,10 @@ def main() -> None:
             "content": (
                 "Identify the intent and extract activity details. "
                 "Return only JSON with intent, activity_type and steps. "
-                "Use LOG_ACTIVITY for activity logging and walking for walking activity. "
+                "Set intent to the exact label LOG_ACTIVITY for an activity report. "
+                "Use walking for walking activity. "
+                'For example, I ran 1000 steps. becomes '
+                '{"intent":"LOG_ACTIVITY","activity_type":"running","steps":1000}. '
                 "Return steps as an integer. Do not wrap the JSON in Markdown."
             ),
         },
