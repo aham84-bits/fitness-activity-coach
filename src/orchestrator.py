@@ -595,3 +595,7 @@ class ConversationOrchestrator:
 
 class InputError(ValueError):
     pass
+print("DEBUG INTENT:", intent)
+print("DEBUG DETAILS:", details)
+print("DEBUG PENDING:", pending)
+print("DEBUG PENDING DETAILS:", pending_details)
