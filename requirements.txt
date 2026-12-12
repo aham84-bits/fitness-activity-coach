@@ -1,0 +1,6 @@
+torch
+transformers
+accelerate
+python-dotenv
+pydantic
+pytest

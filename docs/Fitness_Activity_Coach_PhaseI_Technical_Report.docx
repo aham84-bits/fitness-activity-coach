@@ -1,0 +1,286 @@
+FITNESS KNOWLEDGE AND ACTIVITY COACH
+Conversational AI – Assignment 1, Phase I
+BITS Pilani WILP | S1-26_AIMLCZG521
+Technical Report – implementation-based project
+Project basis: fitness_chatbot_development.py and the supplied Phase I assignment brief
+Member 1 : MAHALAKSHMI N .
+ 2025aa05495@wilp.bits-pilani.ac.in
+Member 2 :  VIVEK RANJAN UPADHYAY .
+2025ab05127@wilp.bits-pilani.ac.in
+Member 3 : SAI CHATURA B .
+2025aa05548@wilp.bits-pilani.ac.in
+Member 4 : CHARMIS MARIWALA .
+2025aa05178@wilp.bits-pilani.ac.in 
+
+
+Abstract
+This project develops a conversational fitness activity coach that allows a user to define a daily or weekly fitness goal, record activity, inspect goal progress and request a weekly activity summary. The supplied implementation uses an LLM-backed intent-extraction layer, a Python orchestration workflow, deterministic fitness calculation tools, CSV-based persistence, per-user conversation context and a Streamlit chat interface. Synthetic user profiles and activity records are used for development and testing.
+The two selected syllabus capabilities are L4 tool/function calling and L5 memory. L4 keeps numeric calculations in Python functions instead of relying on generated numerical answers. L5 retains fitness goals, activity history and pending conversational details so that follow-up messages can complete an earlier request.
+1. Problem Definition, Scope and Objectives
+1.1 Project domain and target users
+Domain: personal fitness activity tracking and non-medical progress feedback. Target users are individuals who want to record walking, running or cycling activity and review progress against simple step, duration or distance goals.
+1.2 Problem statement
+Users often maintain fitness targets and activity records separately. This project provides a natural-language interface for setting or updating a goal, logging activity, checking progress and summarizing activity over a date range. The conversational interface is useful because users can express an action in ordinary language and provide missing details in a follow-up turn.
+1.3 Scope
+•	In scope: SET_GOAL, UPDATE_GOAL, LOG_ACTIVITY, CHECK_PROGRESS and WEEKLY_SUMMARY intents.
+•	In scope: steps, minutes and kilometres as supported units; daily and weekly goal frequencies; date validation; clarification for missing fields; per-user goal and activity retrieval.
+•	Out of scope: medical diagnosis, treatment recommendations, wearable-device integration, live cloud synchronization, personalized training prescriptions and external fitness-service APIs.
+1.4 Objectives and measurable criteria
+Objective	Success condition represented in the implementation
+Goal management	A complete goal is stored with activity type, target, unit and frequency; an update preserves unspecified fields.
+Activity logging	A valid activity with a supported metric and date is stored under the supplied user ID.
+Tool-based progress	Progress percentage is calculated by registered Python tools and returned with the tool-call trace.
+Memory continuity	A missing activity detail can be requested and supplied in the next turn; the pending intent/details are then cleared.
+Weekly reporting	A date-bounded activity history is summarized into total steps and average daily steps.
+Input safety	Negative values, malformed dates, missing user IDs and unsupported requests are handled without silently recording invalid data.
+
+1.5 Lesson mapping
+Lesson area	Project implementation
+L1–L3	LLM prompt-based intent extraction, structured JSON response, intent routing, conversation orchestration and controlled response/error handling.
+L4 – selected capability 1	Registered Python functions for daily steps, progress percentage, remaining goal, weekly summary and goal comparison; parameter validation and tool registry.
+L5 – selected capability 2	CSV-backed goal/activity persistence plus user-keyed pending-intent context in FileSystemMemory.
+
+The supplied assignment brief identifies P49 as the Fitness Knowledge and Activity Coach, with synthetic fitness goals/activity logs and validated summary functions as the Phase I implementation direction. The submitted code aligns with that project description.
+2. System Architecture and Technical Design
+2.1 Overall architecture
+User message (Streamlit chat)
+        |
+        v
+Input validation and session/user identification
+        |
+        v
+ConversationOrchestrator.process_message()
+        |
+        +--> FileSystemMemory: read pending context and saved goal
+        |
+        +--> intent_extraction.extract_intent()
+        |       LLM (Qwen2.5-3B-Instruct) -> JSON intent + parameters
+        |
+        +--> Goal / activity / progress / weekly-summary workflow
+        |       |
+        |       +--> Tool registry -> validated Python fitness functions (L4)
+        |       |
+        |       +--> database.py -> goals.csv / activities.csv (L5)
+        |
+        v
+Response object -> output validation / error handler -> chat history
+2.2 Component responsibilities
+Component / file in notebook	Responsibility and interface
+check_llm.py	Loads Qwen/Qwen2.5-3B-Instruct through Transformers; selects CUDA when available and CPU otherwise; exposes a text-generation callable.
+src/intent.py and src/intent_extraction.py	Defines intent labels and asks the model for JSON containing intent and extracted parameters. Unknown or malformed JSON maps to UNKNOWN.
+src/orchestrator.py	Reads per-user context, routes intents, requests missing information, validates business inputs, calls tools and returns structured status/response/tool_calls.
+src/fitness_tools.py	Performs deterministic calculations for daily steps, goal progress, remaining goal, activity summaries and weekly summaries.
+src/tool_validation.py and src/tool_registry.py	Validates numeric values, units, dates and activity lists; maps approved tool names to callable functions.
+src/database.py and src/memory.py	Persists goals and activities in CSV files; retrieves records by user and date; keeps pending conversation state in a user-keyed in-memory dictionary.
+src/generate_synthetic_data.py	Creates synthetic goals and dated activity entries for development demonstrations.
+app.py, session.py, validators.py, error_handler.py	Streamlit interaction, browser-session identity, chat history, input/output validation and user-friendly error responses.
+
+2.3 State and memory handling
+The goals.csv file stores one current goal per user ID, including activity_type, target, unit and frequency. The activities.csv file stores user ID, activity type, ISO date, steps, duration_minutes and distance_km. FileSystemMemory delegates goal/activity persistence to database.py and maintains pending_intent and pending_details in a dictionary keyed by user ID. Thus, goals and activity history survive application restarts when the CSV files are retained, whereas the pending clarification dictionary is process-memory state and is not durable across a process restart.
+2.4 Technology choices
+Technology	Reason for use	Trade-off / consideration
+Python	Core orchestration, validation, persistence and calculations.	Simple integration; dependency versions should be pinned for reproducibility.
+Transformers + Qwen2.5-3B-Instruct	Local instruction model for intent and parameter extraction.	Model download and memory use affect startup time; CPU inference may be slow.
+CSV files	Lightweight local storage for synthetic goals and activities.	Easy to inspect; concurrent writes and scaling are limited compared with a transactional database.
+Streamlit	Fast browser-based conversational interface.	Suitable for a prototype; session and process state require care in multi-user deployment.
+pytest	Automated unit, memory and integration tests.	The code contains test definitions and commands; final submission should retain actual run logs.
+
+3. Implementation Details
+3.1 L1–L3: conversation workflow
+The intent extractor constructs a system instruction that defines SET_GOAL, UPDATE_GOAL, LOG_ACTIVITY, CHECK_PROGRESS, WEEKLY_SUMMARY and UNKNOWN. It requests JSON with an intent and parameters and filters empty values. The orchestrator reads the user’s pending intent, merges follow-up details when appropriate, validates inputs, selects the corresponding workflow and returns a structured response with status, intent, response text and tool_calls.
+The LLM is used for language understanding and parameter extraction. It is not trusted to calculate progress totals. The deterministic workflow and Python tools control data validation, persistence and numerical results.
+3.2 L4: tool/function calling
+•	get_daily_steps(activities, date) totals steps for the requested date.
+•	calculate_goal_progress(target, actual, unit) returns a completion percentage.
+•	calculate_remaining_goal(target, actual, unit) returns the non-negative remaining target.
+•	get_weekly_summary(activities, start_date, end_date) returns total steps, duration, distance, average daily steps and active-day count.
+•	compare_with_goal(target, actual, unit) reports whether the target was achieved and the difference.
+•	tool_registry.py exposes approved functions through execute_tool(); tool_validation.py validates numbers, steps, units, dates and activity collections.
+In the orchestrator, CHECK_PROGRESS retrieves the saved goal and matching activity records, invokes the daily-step or activity-summary tool, then invokes calculate_goal_progress. WEEKLY_SUMMARY retrieves the selected date range and calls get_weekly_summary. Tool errors are converted into a controlled fitness-calculation error.
+3.3 L5: dataset and memory
+Synthetic data generation creates three example goals: user_101 (10,000 daily walking steps), user_102 (30 daily running minutes) and user_103 (50 weekly cycling kilometres). It creates seven dated activity records for user_101 and user_102. The database initializes CSV headers when files are absent, writes goals and appends activities, and filters history by user ID and date range.
+CSV file	Fields
+goals.csv	user_id, activity_type, target, unit, frequency
+activities.csv	user_id, activity_type, date, steps, duration_minutes, distance_km
+
+The in-memory context stores a pending intent and partial parameters when a user omits required details. The next turn can supply the missing values. The context is cleared after successful completion. Tests also check that one user cannot retrieve another user’s goal or pending context.
+4. Conversation Transcripts and Demonstration Scenarios
+Important evidence note: the uploaded Python file contains deterministic test fixtures and assertions, but it does not contain exported, unedited Streamlit chat captures or pytest terminal output. The transcripts below are therefore reconstructed from the exact test inputs and asserted response strings in the source. They are suitable as reproducible demonstration scripts, not as a claim that screenshots or live model outputs were captured. Replace/augment them with actual application captures before submission.
+4.1 Transcript T1 – Set a daily goal
+Speaker	Message / system action
+User	Set my daily walking goal to 8000 steps.
+System	Intent: SET_GOAL. Extracts walking, 8000, steps and daily; validates and saves the goal.
+Assistant (asserted test output)	Your daily walking goal of 8000 steps has been saved.
+
+4.2 Transcript T2 – Log activity
+Speaker	Message / system action
+User	I walked 6000 steps today.
+System	Intent: LOG_ACTIVITY. Resolves today using the test date, validates whole-number steps and stores the activity.
+Assistant (asserted test output)	Your activity of 6000 steps has been recorded.
+
+4.3 Transcript T3 – Check goal progress (multi-step tool use)
+Speaker	Message / system action
+User	How much of my goal have I completed?
+System	Reads the saved 8000-step daily goal and today's 6000-step walking record.
+Tool trace	get_daily_steps -> calculate_goal_progress
+Assistant (asserted test output)	You have completed 75% of your daily goal.
+
+Calculation represented by the test: 6000 / 8000 × 100 = 75%. The test asserts both the response and the tool-call order.
+4.4 Transcript T4 – Clarification and memory across turns
+Speaker	Message / system action
+User	Log my walk.
+Assistant	How many steps, minutes, or kilometers? The orchestrator returns needs_clarification and stores LOG_ACTIVITY with activity_type=walking.
+User	6000 steps.
+System	Reads pending intent/details, merges the new steps parameter and saves the activity.
+Assistant (asserted test behavior)	Your activity of 6000 steps has been recorded.
+
+This scenario demonstrates context retention beyond simply repeating the previous message. The test asserts that the follow-up succeeds, the stored activity type is walking, the step count is 6000 and pending context is cleared.
+4.5 Transcript T5 – Weekly summary
+Speaker	Message / system action
+User	Summarize my activities for this week.
+System	Retrieves the date-bounded activity records and calls get_weekly_summary.
+Assistant (asserted test output)	You have recorded 42000 steps this week, with an average of 6000 steps per day.
+
+The unit test seeds seven daily records of 6000 steps each: total 42,000 steps and average 6,000 steps/day.
+4.6 Transcript T6 – Update goal and re-check
+Speaker	Message / system action
+User	Change my daily goal to 10000 steps.
+System	Intent: UPDATE_GOAL. Reads the existing walking goal and updates the target while retaining other goal fields.
+Assistant (asserted test output)	Your daily goal has been updated to 10000 steps.
+User	How much of my goal have I completed?
+Assistant (asserted test output)	You have completed 60% of your daily goal.
+
+4.7 Negative and boundary scenarios
+Scenario	Input / condition	Expected behavior asserted or implemented
+N1 – negative steps	I walked -5 steps.	Returns error; activity is not saved.
+N2 – missing goal	Ask to check progress before a goal exists.	Returns an error asking the user to set a goal first; no tool call is made.
+N3 – tool failure	Progress tool returns an error status.	Orchestrator returns a controlled calculation-failure response and records the attempted tool.
+N4 – unsupported request	Tell me a joke.	Intent becomes UNKNOWN and the integration test asserts an error status; UI layer has an unsupported-request response.
+
+5. Testing, Results and Limitations
+The notebook defines tests in tests/test_orchestrator.py, tests/test_memory.py and tests/test_integration.py, and includes commands to run them with pytest. The test definitions cover goal creation, activity logging, progress calculation, weekly summaries, goal updates, clarification memory, negative activity values, tool failure, missing goals, CSV user isolation, date filtering, context retrieval and integrated conversation flows.
+The source file shows test commands but does not include the terminal output from an actual test run. Therefore, this report does not claim a numeric pass count. Run the tests in the final repository, save the terminal output, and attach screenshots/logs as execution evidence.
+Test ID	Coverage	Evidence present in source	Evidence still needed for submission
+UT-01	Set goal	test_set_goal assertions	Actual pytest run output
+UT-02	Log activity	test_record_activity assertions	Actual pytest run output
+UT-03	Progress + L4 tools	test_check_progress asserts 75% and tool sequence	Actual pytest run output / tool log
+UT-04	Weekly summary + L4	test_weekly_summary asserts 42,000 and 6,000/day	Actual pytest run output
+UT-05	Update goal	test_update_goal_and_check_progress asserts 60% after update	Actual pytest run output
+UT-06	L5 multi-turn memory	test_asks_for_missing_details_and_remembers_them	Actual chat transcript/screenshot
+UT-07	Negative steps	test_rejects_invalid_activity	Actual pytest run output
+UT-08	Tool failure	test_handles_tool_failure	Actual pytest run output
+UT-09	No saved goal	test_progress_requires_an_existing_goal	Actual pytest run output
+MEM-01	User isolation	test_goal_storage_and_user_isolation	Actual pytest run output
+MEM-02	Date filtering	test_activity_logging_and_filtering	Actual pytest run output
+MEM-03	Context isolation	test_conversation_context_retrieval	Actual pytest run output
+INT-01	End-to-end goal/activity/progress	test_goal_activity_and_progress_work_together	Actual pytest run output
+INT-02	Clarification continuity	test_chatbot_remembers_missing_details	Actual pytest run output
+INT-03	Unsupported request	test_unsupported_request_gets_a_clear_reply	Actual pytest run output
+
+5.1 Current implementation limitations and risks
+•	The notebook includes an integrated app.py version that connects the model, orchestrator, memory and validators as commented notebook content. Later in the same notebook, a second active Streamlit app.py example uses a temporary placeholder reply (“Fitness features will be connected later”). Ensure the final repository contains only the integrated version; otherwise the visible application will not demonstrate the chatbot workflow.
+•	The Streamlit launch snippet uses Google Colab-specific modules and proxyPort. A local Windows/Linux run needs a normal `streamlit run app.py` command and should not import google.colab.
+•	Pending clarification context is stored in a Python dictionary and is lost when the application process restarts. Goal and activity records persist in CSV files.
+•	CSV persistence is appropriate for a small synthetic prototype but does not provide robust concurrent transactions or production-scale multi-user guarantees.
+•	The weekly-summary function should be reviewed to ensure it filters records consistently by the supplied start_date/end_date and activity_type; the orchestrator currently supplies a filtered date range, but the function itself sums the passed list.
+•	The source code includes tests and commands but not captured test-run output, actual chat screenshots, a Stream recording URL, Git commit IDs or video timestamps.
+•	The current LLM validation checks structured JSON and the test harness uses deterministic fake generators. Real-model output quality, latency and failure rates need to be measured separately.
+6. Individual Technical Responsibilities and Challenges
+The responsibilities below reproduce the four-member allocation supplied in the team message and map it to the corresponding modules visible in the code. The challenge descriptions are technical challenge statements inferred from the implementation. Each member should confirm that the challenge accurately describes the work they personally implemented and explain it during the recording.
+Member	Assigned ownership and expected deliverables	Code mapping visible in supplied source	Technical challenge and implementation approach
+Member 1 – L1–L3 workflow	Project scope/objectives; LLM integration; intent identification; prompt engineering; decision flow/routing; orchestrator tests; architecture; L1–L3 report.	check_llm.py; src/intent.py; src/intent_extraction.py; src/orchestrator.py; tests/test_orchestrator.py. The prompt is currently embedded in intent_extraction.py; llm_client.py and prompts.py are not separate files in the supplied notebook.	Challenge: convert free-form user messages into reliable, constrained intent/parameter structures and maintain coherent multi-turn routing. Approach: request JSON-only output, validate intent/parameters, map unknown/malformed output to UNKNOWN, and keep pending intent/details for clarification. Explain model-output variability and the need to test malformed JSON.
+Member 2 – L4 tool calling	Daily steps; goal progress; remaining target; weekly summary; goal comparison; parameter validation; tool registry; fitness-tool tests; L4 evidence.	src/fitness_tools.py; src/tool_validation.py; src/tool_registry.py; tests/test_orchestrator.py (tool trace assertions).	Challenge: prevent the LLM from inventing arithmetic and reject invalid numeric/date/unit inputs. Approach: execute deterministic Python functions through an allowlisted registry and validate values before calculations. Explain how tool errors are surfaced to the orchestrator.
+Member 3 – L5 dataset and memory	Synthetic dataset; database creation; save/get goals; save activity; retrieve activity history; conversation context; memory tests; database/dataset documentation.	src/generate_synthetic_data.py; src/database.py; src/memory.py; goals.csv; activities.csv; tests/test_memory.py.	Challenge: keep each user's records and pending follow-up context separate while supporting date-range retrieval. Approach: key stored records/context by user_id, use ISO dates, filter history by user and range, and test cross-user isolation. Explain that pending context is in-memory while goals/activities are CSV-persistent.
+Member 4 – UI and integration	Streamlit chatbot; session management; chat history; input/output validation; error handling; module integration; end-to-end tests; screenshots/transcripts/evidence; integrated report.	app.py; session.py; validators.py; error_handler.py; tests/test_integration.py.	Challenge: connect the model, orchestrator, tools and memory to a stable chat experience while keeping user sessions separate and presenting safe errors. Approach: session-specific user IDs/history, input/output validation and controlled error messages. Important: replace the later placeholder-only Streamlit app with the integrated app before recording the final demo.
+
+6.1 Individual demonstration evidence to add
+For each member, insert the actual repository commit ID(s), exact source paths, a short live code execution/test, and the real Microsoft Stream timestamp range. These values are not present in the supplied files or team message and must not be invented. Each member should demonstrate one owned test and explain the challenge above.
+7. README Content and Reproduction Instructions
+The companion README.md file has been prepared with the project purpose, architecture, prerequisites, setup, run commands, sample inputs/outputs, test commands, limitations and team ownership. The README and report should be kept consistent with the final repository.
+7.1 Reproduction procedure
+•	Use Python 3.10 or 3.11 and create an isolated virtual environment.
+•	Install the pinned dependencies from requirements.txt. The source notebook lists torch, transformers, accelerate, python-dotenv, pydantic, pytest and streamlit; add pandas if the dataset preview code is retained.
+•	Ensure the integrated app.py imports the LLM loader, FileSystemMemory, ConversationOrchestrator, tool registry, session functions, validators and error handler.
+•	Run synthetic data generation from the project root: `python -m src.generate_synthetic_data`.
+•	Run tests: `python -m pytest -q tests/test_orchestrator.py tests/test_memory.py tests/test_integration.py`.
+•	Launch locally: `streamlit run app.py`.
+•	Capture real screenshots/transcripts for at least five distinct scenarios, including the clarification follow-up and both L4 and L5 demonstrations. Save the test output and record the four member-specific video timestamps.
+8. Future Enhancement (Phase II plan only)
+A possible Phase II extension is a progress dashboard with longitudinal goal trends and visual activity summaries. This is a future plan only and is not claimed as a Phase I implementation.
+9. AI Tool Use Disclosure
+The supplied materials do not contain a completed AI-use disclosure. The team should accurately state any AI tools used, the purpose (for example, debugging, explanation, drafting or code assistance), which parts were adapted, and what the team independently tested and verified. Do not claim that generated code or report content was independently implemented unless the team can explain and reproduce it.
+References
+•	BITS Pilani WILP, Conversational AI S1-26_AIMLCZG521, Assignment 1 – Phase I: Conversational AI System Design and Core Implementation, supplied assignment brief.
+•	Team-provided implementation allocation for Members 1–4, shared in the project conversation.
+•	fitness_chatbot_development.py, supplied project notebook export (implementation and test definitions).
+
+
+Screenshots and Execution Proof:
+Fitness Chatbot Development Screenshots
+ 
+Screenshot 1: Workspace and environment setup in Google Colab
+
+  
+Screenshot 2: Creating the project folder and listing required packages
+
+  
+Screenshot 3: Installing packages and beginning the LLM validation section
+
+  
+Screenshot 4: Writing the LLM response validation and model-loading code
+
+  
+Screenshot 5: Running the LLM smoke test
+
+  
+Screenshot 6: Starting the core modules and database implementation
+
+  
+Screenshot 7: Creating the CSV database files and their column headings
+
+  
+Screenshot 8: Preparing sample fitness goals for three test users
+
+  
+Screenshot 9: Generating the synthetic goals and activity dataset
+
+  
+Screenshot 10: Checking generated activity data and starting intent detection
+
+  
+Screenshot 11: Implementing remaining-goal and goal-comparison calculations
+
+  
+Screenshot 12: Finishing the fitness tools and beginning tool-parameter checks
+
+  
+Screenshot 13: Building the conversation orchestrator
+
+  
+Screenshot 14: Checking the generated project folder structure
+
+  
+Screenshot 15: Building the Streamlit chat interface and chat-history display
+
+  
+Screenshot 16: Adding friendly replies for unsupported requests and errors
+
+  
+Screenshot 17: Running integration tests and checking the test results
+
+  
+Screenshot 18: Checking that the chatbot records goals and reports progress
+
+  
+Screenshot 19: Connecting the test chatbot to memory and the conversation orchestrator
+
+ 
+
+
+Github link : https://github.com/aham84-bits/fitness-activity-coach/tree/feature/conversation
+Streamlit link : https://8501-m-s-use1b7-2p181ow0ztgho-b.us-east1.prod.r.colab.dev/
+Video link : https://drive.google.com/file/d/1wqkArsdYunGvUcN8MHO4R3D2nWmRz511/view?usp=drive_link
+Code link : https://colab.research.google.com/drive/1KTcdXEx5OEExx6OP7-7bKJzznVGN0pZT#scrollTo=a7b566e5
+
+
+
